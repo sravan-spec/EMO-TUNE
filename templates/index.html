@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Emo-Tune Pro</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <!-- Immersive Background -->
+    <div class="mesh-bg">
+        <div class="mesh-orb orb-1" id="orb-1"></div>
+        <div class="mesh-orb orb-2" id="orb-2"></div>
+    </div>
+
+    <div class="dashboard">
+        <div class="controls-row">
+            <h1>Emo-Tune</h1>
+            <div class="live-toggle-container">
+                LIVE SCAN
+                <label class="switch">
+                    <input type="checkbox" id="live-mode-toggle" onchange="toggleLiveMode()">
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+        
+        <div class="status-indicator" id="status-tag">AI ENGINE ACTIVE</div>
+        
+        <div class="camera-container" id="camera-window">
+            <video id="webcam" autoplay muted></video>
+            <div class="scanner-hud">
+                <div class="hud-corner top-left"></div>
+                <div class="hud-corner top-right"></div>
+                <div class="hud-corner bottom-left"></div>
+                <div class="hud-corner bottom-right"></div>
+                <div class="scan-line"></div>
+                <div class="radar-circle"></div>
+                <div class="ai-readout" id="ai-stats">CORE: READY<br>BUF: 100%</div>
+            </div>
+        </div>
+
+        <button class="btn-capture" id="btn-analyze" onclick="detectMood()">Analyze Mood</button>
+        
+        <div id="mood-display">---</div>
+        
+        <div id="recommendation-card" style="display:none;">
+            <p id="rec-text" style="color: var(--text-dim); line-height: 1.6; margin-bottom: 20px;"></p>
+            
+            <!-- Spotify Player Container -->
+            <div id="spotify-player-container" style="margin-bottom: 20px;"></div>
+            
+            <a id="rec-link" target="_blank" class="rec-link"></a>
+        </div>
+
+        <div class="history-section">
+            <span class="history-label">Vibe History</span>
+            <div class="history-list" id="vibe-history">
+                <!-- History Items Inject Here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('webcam');
+        const moodDisplay = document.getElementById('mood-display');
+        const recCard = document.getElementById('recommendation-card');
+        const cameraWindow = document.getElementById('camera-window');
+        const btnAnalyze = document.getElementById('btn-analyze');
+        const aiStats = document.getElementById('ai-stats');
+        const vibeHistory = document.getElementById('vibe-history');
+        
+        let liveInterval = null;
+        let lastMood = null;
+
+        navigator.mediaDevices.getUserMedia({ video: true }).then(s => video.srcObject = s);
+
+        function toggleLiveMode() {
+            const isLive = document.getElementById('live-mode-toggle').checked;
+            if(isLive) {
+                document.getElementById('status-tag').innerText = "LIVE MONITORING ACTIVE";
+                document.getElementById('status-tag').style.color = "#ff4b2b";
+                detectMood(); // Run once immediately
+                liveInterval = setInterval(detectMood, 5000);
+            } else {
+                document.getElementById('status-tag').innerText = "AI ENGINE ACTIVE";
+                document.getElementById('status-tag').style.color = "var(--accent)";
+                clearInterval(liveInterval);
+            }
+        }
+
+        async function detectMood() {
+            if (video.videoWidth === 0) {
+                moodDisplay.innerText = "WAITING...";
+                return;
+            }
+
+            cameraWindow.classList.add('scanning');
+            aiStats.innerHTML = `SCANNING...<br>FREQ: 0.2Hz`;
+            
+            try {
+                const canvas = document.createElement('canvas');
+                // Use a smaller canvas for analysis to speed up processing
+                canvas.width = 480;
+                canvas.height = 360;
+                canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const r = await fetch('/predict', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({image: canvas.toDataURL('image/jpeg', 0.7)})
+                });
+                const d = await r.json();
+                
+                if(d.success) {
+                    const emotion = d.emotion.toLowerCase();
+                    
+                    // Only update UI if the mood actually changed or if it's the first time
+                    if (emotion !== lastMood) {
+                        updateMoodUI(emotion);
+                        lastMood = emotion;
+                    }
+                    
+                    aiStats.innerHTML = `MOOD: ${emotion.toUpperCase()}<br>SYNC: OK`;
+                } else {
+                    aiStats.innerHTML = `LOST TRACKING<br>RETRYING...`;
+                }
+            } catch (err) {
+                console.error(err);
+                aiStats.innerHTML = `ERROR<br>V:FAIL`;
+            } finally {
+                cameraWindow.classList.remove('scanning');
+            }
+        }
+
+        function updateMoodUI(emotion) {
+            moodDisplay.innerText = emotion.toUpperCase();
+            
+            // Dynamic Theme Shift
+            const config = {
+                happy: { color: '#FFD700', class: 'mood-happy', playlist: '37i9dQZF1DX3rxVfibe1L0', msg: "Radiating positive energy! Here's something to keep that smile going." },
+                sad: { color: '#00BFFF', class: 'mood-sad', playlist: '37i9dQZF1DX7qK8ma5wgG1', msg: "It's okay to feel blue. Let's find some comforting melodies." },
+                angry: { color: '#FF4500', class: 'mood-angry', playlist: '37i9dQZF1DX7e6SyPRzzx0', msg: "Channel that fire into some powerful anthems." },
+                fear: { color: '#9370DB', class: 'mood-fear', playlist: '37i9dQZF1DX3Ogo9pFvBkY', msg: "Stay grounded. Here's some calming ambient sounds." },
+                surprise: { color: '#FF69B4', class: 'mood-surprise', playlist: '37i9dQZF1DX1y2vWSgwjbV', msg: "A moment of wonder! Let's match that energy." },
+                neutral: { color: '#FFFFFF', class: 'mood-neutral', playlist: '37i9dQZF1DX4WYpdgoIcn6', msg: "Finding your balance. Here's some perfect focus tracks." },
+                disgust: { color: '#7CFC00', class: 'mood-disgust', playlist: '37i9dQZF1DWXe9gFZP0gtP', msg: "Need a reset? Let's clear the air." }
+            };
+
+            const setting = config[emotion] || config.neutral;
+            
+            // Update CSS Variables
+            document.documentElement.style.setProperty('--accent', setting.color);
+            document.documentElement.style.setProperty('--accent-glow', `${setting.color}44`);
+            
+            // Update Body Class for Orb Animations
+            document.body.className = setting.class;
+
+            // Update Spotify Player
+            document.getElementById('spotify-player-container').innerHTML = `
+                <iframe style="border-radius:18px; border: 1px solid rgba(255,255,255,0.1); background: #000;" 
+                    src="https://open.spotify.com/embed/playlist/${setting.playlist}" 
+                    width="100%" height="160" frameBorder="0" allowfullscreen="" 
+                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy">
+                </iframe>`;
+
+            recCard.style.display = "block";
+            document.getElementById('rec-text').innerText = setting.msg;
+            document.getElementById('rec-link').href = `https://www.youtube.com/results?search_query=${emotion}+music+playlist`;
+            document.getElementById('rec-link').innerText = `SEARCH MORE ON YOUTUBE ➔`;
+
+            // Add to History
+            addToHistory(emotion);
+        }
+
+        function addToHistory(emotion) {
+            const item = document.createElement('div');
+            item.className = 'history-item';
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            item.innerHTML = `
+                <span class="history-mood">${emotion}</span>
+                <span class="history-time">${time}</span>
+            `;
+            vibeHistory.prepend(item);
+            
+            // Keep only last 4 items
+            if (vibeHistory.children.length > 4) {
+                vibeHistory.removeChild(vibeHistory.lastChild);
+            }
+        }
+    </script>
+</body>
+</html>
